@@ -31,11 +31,14 @@ const GITHUB_API_BASE = 'https://api.github.com';
 const GITHUB_RAW_BASE = 'https://raw.githubusercontent.com';
 const GITHUB_API_VERSION = '2022-11-28';
 const CONFIRM_DELETE_WORD = 'TÖRLÉS';
+const PUBLIC_CACHE_KEY = 'abel_radar_pub_cache_v1';
+const AUTO_REFRESH_MIN_GAP_MS = 10000;
 
 // Zárt belső állapot (ES modul scope — window-on nulla globális változó)
 let radarData = createEmptyRadarData();
 let authToken = null; // KIZÁRÓLAG RAM-ban létezik aktív admin munkamenet alatt
 let currentFileSha = null;
+let lastFetchTimestamp = 0;
 let isBusy = false;
 let isFramedBlocked = false;
 
@@ -349,10 +352,85 @@ async function fetchViaGitHubApi(token) {
     return parseAndValidateJsonText(decodedText);
 }
 
+function readPublicCache() {
+    try {
+        const raw = window.sessionStorage.getItem(PUBLIC_CACHE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (
+            parsed &&
+            typeof parsed.etag === 'string' &&
+            typeof parsed.text === 'string'
+        ) {
+            return parsed;
+        }
+    } catch (_) {
+        // sessionStorage nem elérhető vagy sérült
+    }
+    return null;
+}
+
+function writePublicCache(etag, text) {
+    if (!etag || typeof text !== 'string') return;
+    try {
+        window.sessionStorage.setItem(PUBLIC_CACHE_KEY, JSON.stringify({ etag, text }));
+    } catch (_) {
+        // Nem kritikus, ha a böngésző tiltja a sessionStorage-t
+    }
+}
+
 async function fetchPublicData() {
     const configured = isGitHubConfigured(CONFIG);
 
     if (configured) {
+        // 1. Elsődleges: élő GitHub Contents API ETag feltételes kéréssel (azonnali frissítés, 304 = 0 kvóta!)
+        try {
+            const cached = readPublicCache();
+            const headers = {
+                Accept: 'application/vnd.github.raw+json',
+                'X-GitHub-Api-Version': GITHUB_API_VERSION
+            };
+            if (cached && cached.etag) {
+                headers['If-None-Match'] = cached.etag;
+            }
+
+            const apiRes = await fetch(buildContentsApiUrl(true), {
+                method: 'GET',
+                cache: 'no-store',
+                headers
+            });
+
+            if (apiRes.status === 304 && cached) {
+                return {
+                    data: parseAndValidateJsonText(cached.text),
+                    sourceLabel: 'GitHub élő szinkron'
+                };
+            }
+
+            if (apiRes.ok) {
+                const text = await apiRes.text();
+                const validated = parseAndValidateJsonText(text);
+                const etag = apiRes.headers.get('ETag');
+                if (etag) {
+                    writePublicCache(etag, text);
+                }
+                return {
+                    data: validated,
+                    sourceLabel: 'GitHub élő szinkron'
+                };
+            }
+
+            if (apiRes.status === 404) {
+                return {
+                    data: createEmptyRadarData(),
+                    sourceLabel: 'GitHub élő szinkron'
+                };
+            }
+        } catch (_) {
+            // Hálózati hiba vagy kvóta-limit esetén fallback a raw CDN-re
+        }
+
+        // 2. Másodlagos fallback: raw.githubusercontent.com (magas forgalom esetén)
         try {
             const rawUrl = `${buildRawDataUrl()}?t=${Date.now()}`;
             const res = await fetch(rawUrl, {
@@ -363,7 +441,7 @@ async function fetchPublicData() {
                 const text = await res.text();
                 return {
                     data: parseAndValidateJsonText(text),
-                    sourceLabel: 'GitHub szinkron'
+                    sourceLabel: 'GitHub CDN szinkron'
                 };
             }
         } catch (_) {
@@ -393,6 +471,7 @@ async function fetchPublicData() {
 async function fetchRadarData(showFeedback = false) {
     el.refreshIcon.classList.add('is-spinning');
     setSyncState('loading', 'Frissítés...');
+    lastFetchTimestamp = Date.now();
 
     try {
         let sourceLabel = 'GitHub API (Admin)';
@@ -547,6 +626,7 @@ async function saveRadarData(nextData, successMessage, commitSummary) {
         }
 
         currentFileSha = respJson.content.sha;
+        writePublicCache(`"${respJson.content.sha}"`, serialized);
         setSyncState('ok', 'Szinkronizálva');
         el.footerSyncInfo.textContent = `GitHubra mentve • ${new Date().toLocaleTimeString('hu-HU')}`;
         showToast(successMessage);
@@ -978,6 +1058,17 @@ function bindEvents() {
     // Aktivitás figyelése az automatikus kijelentkezés újraindításához
     ['pointerdown', 'keydown'].forEach((evt) => {
         document.addEventListener(evt, resetSessionActivity, { passive: true });
+    });
+
+    // Fülre visszaváltáskor automatikus frissítés (ETag miatt 0 kvóta, ha nincs új adat)
+    document.addEventListener('visibilitychange', () => {
+        if (
+            document.visibilityState === 'visible' &&
+            !isBusy &&
+            Date.now() - lastFetchTimestamp >= AUTO_REFRESH_MIN_GAP_MS
+        ) {
+            fetchRadarData(false);
+        }
     });
 
     el.btnRefresh.addEventListener('click', () => fetchRadarData(true));
