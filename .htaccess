@@ -14,7 +14,8 @@ Options -Indexes
     RewriteCond %{HTTP:X-Forwarded-Proto} !https
     RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 
-    # Teszt mappa és .git elérhetetlenné tétele
+    # Teszt mappa és rejtett fájlok (.git, .htaccess) tiltása — cPanel AutoSSL (.well-known) kivételével
+    RewriteCond %{REQUEST_URI} !^/\.well-known/
     RewriteRule (^|/)\. - [F,L]
     RewriteRule ^tests(/|$) - [F,L]
 </IfModule>
