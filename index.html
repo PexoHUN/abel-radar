@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; object-src 'none'; base-uri 'none'; form-action 'none';">
+    <meta name="referrer" content="no-referrer">
+    <meta name="robots" content="noindex, nofollow">
+    <title>ÁBEL RADAR // Hiányzás Tracker</title>
+    <link rel="stylesheet" href="./styles.css">
+    <script type="module" src="./app.js"></script>
+</head>
+<body>
+    <div class="app-shell">
+        <!-- BIZTONSÁGI FIGYELMEZTETŐ SÁV (pl. iframe / nem HTTPS esetén) -->
+        <div id="securityAlertBanner" class="security-alert hidden" role="alert">
+            <span class="security-alert-icon" aria-hidden="true">🛡️</span>
+            <span id="securityAlertText"></span>
+        </div>
+
+        <!-- =========================================================
+             1. KOMPAKT FEJLÉC
+             ========================================================= -->
+        <header class="app-header">
+            <div class="brand-group">
+                <div class="radar-emblem" aria-hidden="true">
+                    <div class="radar-sweep"></div>
+                    <div class="radar-dot"></div>
+                </div>
+                <div class="brand-text">
+                    <h1 class="brand-title">ÁBEL RADAR</h1>
+                    <p class="brand-subtitle">pexodev.hu // Hiányzás Tracker</p>
+                </div>
+            </div>
+
+            <div class="header-actions">
+                <div id="syncBadge" class="sync-badge sync-loading">
+                    <span id="syncDot" class="sync-dot"></span>
+                    <span id="syncLabel" class="sync-label">Betöltés...</span>
+                </div>
+
+                <button id="btnRefresh" type="button" class="icon-btn glass-card" title="Adatok frissítése" aria-label="Adatok frissítése">
+                    <span id="refreshIcon" class="refresh-icon">🔄</span>
+                </button>
+
+                <button id="btnAdminAuth" type="button" class="auth-btn glass-card" title="Admin mód" aria-label="Admin mód">
+                    <span id="authIcon" aria-hidden="true">🔒</span>
+                    <span id="authLabel" class="auth-label">Admin</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- =========================================================
+             2. ÉLŐ STÁTUSZ BANNER
+             ========================================================= -->
+        <section id="statusBanner" class="glass-card status-banner banner-empty">
+            <div class="status-main">
+                <div id="statusEmoji" class="status-emoji" aria-hidden="true">📡</div>
+                <div class="status-copy">
+                    <div id="statusPill" class="status-pill pill-cyan">
+                        <span class="pill-dot"></span>
+                        <span id="statusPillText">RADAR AKTÍV</span>
+                    </div>
+                    <h2 id="statusTitle" class="status-title">Adatok betöltése...</h2>
+                    <p id="statusNote" class="status-note">Kapcsolódás az adattárhoz...</p>
+                </div>
+            </div>
+            <div class="today-box">
+                <span class="today-label">Mai dátum</span>
+                <span id="todayDateDisplay" class="today-value">----.--.--</span>
+            </div>
+        </section>
+
+        <!-- =========================================================
+             3. ADMIN VEZÉRLŐSÁV (CSAK ÉRVÉNYES TOKENNEL)
+             ========================================================= -->
+        <section id="adminBar" class="hidden glass-card admin-bar" aria-label="Admin vezérlőpult">
+            <div class="admin-bar-head">
+                <div class="admin-title-wrap">
+                    <span aria-hidden="true">🛡️</span>
+                    <span>ADMIN MÓD AKTÍV</span>
+                    <span id="sessionTimerBadge" class="session-timer" title="Automatikus kijelentkezés inaktivitás esetén">15:00</span>
+                </div>
+                <button id="btnLogoutBar" type="button" class="btn-logout-small">
+                    Zárolás / Kilépés
+                </button>
+            </div>
+
+            <div class="admin-actions-grid">
+                <button id="btnTodayAbsent" type="button" class="btn-action btn-absent">
+                    🔥 Ma hiányzott
+                </button>
+                <button id="btnTodayPresent" type="button" class="btn-action btn-present">
+                    ✅ Ma itt volt
+                </button>
+                <button id="btnTodayClear" type="button" class="btn-action btn-neutral">
+                    🗑️ Mai törlése
+                </button>
+                <button id="btnOpenClearAll" type="button" class="btn-action btn-danger-outline">
+                    ⚠️ Összes törlése
+                </button>
+            </div>
+
+            <p class="admin-tip">
+                💡 Visszamenőleges szerkesztéshez vagy kifogás hozzáadásához kattints bármelyik napra a naptárban. Minden mentés a GitHub repóba íródik.
+            </p>
+        </section>
+
+        <!-- =========================================================
+             4. STATISZTIKA KÁRTYÁK
+             ========================================================= -->
+        <section class="stats-grid" aria-label="Statisztikák">
+            <div id="cardCurrentStreak" class="glass-card stat-card">
+                <div class="stat-head">
+                    <span class="stat-label">Aktuális Streak</span>
+                    <span class="stat-icon" aria-hidden="true">🔥</span>
+                </div>
+                <div id="valCurrentStreak" class="stat-value val-streak">0 nap</div>
+                <div id="subCurrentStreak" class="stat-sub">Hétvégék átugorva</div>
+            </div>
+
+            <div class="glass-card stat-card">
+                <div class="stat-head">
+                    <span class="stat-label">Rekord Streak</span>
+                    <span class="stat-icon" aria-hidden="true">🏆</span>
+                </div>
+                <div id="valRecordStreak" class="stat-value val-record">0 nap</div>
+                <div class="stat-sub">Eddigi leghosszabb</div>
+            </div>
+
+            <div class="glass-card stat-card">
+                <div class="stat-head">
+                    <span class="stat-label">Összes Hiányzás</span>
+                    <span class="stat-icon" aria-hidden="true">👻</span>
+                </div>
+                <div id="valTotalAbsent" class="stat-value val-cyan">0 nap</div>
+                <div class="stat-sub">Rögzített hiányzás</div>
+            </div>
+
+            <div class="glass-card stat-card">
+                <div class="stat-head">
+                    <span class="stat-label">Jelenléti Arány</span>
+                    <span class="stat-icon" aria-hidden="true">📊</span>
+                </div>
+                <div id="valAttendanceRate" class="stat-value val-green">—</div>
+                <div id="subAttendanceRate" class="stat-sub">Még nincs rögzített nap</div>
+            </div>
+        </section>
+
+        <!-- =========================================================
+             5. INTERAKTÍV HAVI NAPTÁR
+             ========================================================= -->
+        <section class="glass-card calendar-card" aria-label="Havi naptár">
+            <div class="calendar-head">
+                <h3 id="calendarTitle" class="calendar-title">----. ------</h3>
+                <div class="calendar-nav">
+                    <button id="btnPrevMonth" type="button" class="nav-btn" aria-label="Előző hónap">◀</button>
+                    <button id="btnTodayMonth" type="button" class="nav-btn nav-today">Ma</button>
+                    <button id="btnNextMonth" type="button" class="nav-btn" aria-label="Következő hónap">▶</button>
+                </div>
+            </div>
+
+            <div class="weekdays-row" aria-hidden="true">
+                <div class="weekday-cell">H</div>
+                <div class="weekday-cell">K</div>
+                <div class="weekday-cell">Sz</div>
+                <div class="weekday-cell">Cs</div>
+                <div class="weekday-cell">P</div>
+                <div class="weekday-cell weekday-weekend">Sz</div>
+                <div class="weekday-cell weekday-weekend">V</div>
+            </div>
+
+            <div id="calendarGrid" class="calendar-grid"></div>
+
+            <div class="detail-bar">
+                <span id="detailDate" class="detail-date">----.--.--</span>
+                <span id="detailText" class="detail-text">Kattints egy napra a részletekért.</span>
+            </div>
+
+            <div class="legend-row">
+                <div class="legend-item">
+                    <span class="legend-swatch swatch-absent"></span>
+                    <span>Hiányzott</span>
+                </div>
+                <div class="legend-item">
+                    <span class="legend-swatch swatch-present"></span>
+                    <span>Jelen volt</span>
+                </div>
+                <div class="legend-item">
+                    <span class="legend-swatch swatch-today"></span>
+                    <span>Ma</span>
+                </div>
+                <div class="legend-item">
+                    <span class="legend-dot-amber"></span>
+                    <span>Kifogás</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- =========================================================
+             6. LEGUTÓBBI HIÁNYZÁSOK LISTA
+             ========================================================= -->
+        <section class="glass-card history-card" aria-label="Legutóbbi hiányzások">
+            <div class="history-head">
+                <h3 class="history-title">
+                    <span aria-hidden="true">📜</span>
+                    <span>Legutóbbi hiányzások</span>
+                </h3>
+                <span id="historyCount" class="history-count">0 db</span>
+            </div>
+            <div id="historyList" class="history-list"></div>
+        </section>
+
+        <!-- LÁBLÉC -->
+        <footer class="app-footer">
+            <span>ÁBEL RADAR // pexodev.hu • Zero-Secret Static</span>
+            <span id="footerSyncInfo">Adatforrás inicializálása...</span>
+        </footer>
+    </div>
+
+    <!-- =========================================================
+         MODAL 1: ADMIN BELÉPÉS (GITHUB FINE-GRAINED PAT + AES-256 VAULT)
+         ========================================================= -->
+    <div id="loginModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="loginModalHeading">
+        <div class="modal-sheet">
+            <div class="sheet-handle" aria-hidden="true"></div>
+            <h3 id="loginModalHeading" class="modal-title">🔐 Admin hitelesítés</h3>
+            <p id="loginModalSubtitle" class="modal-subtitle">
+                A módosításokat közvetlenül a GitHub API védi. A token sosem kerül a forráskódba.
+            </p>
+
+            <div id="loginHttpsWarning" class="modal-warning hidden" role="alert">
+                ⚠️ Biztonsági okból az admin belépés csak HTTPS kapcsolaton engedélyezett.
+            </div>
+
+            <!-- Módválasztó, ha létezik titkosított helyi széf ezen az eszközön -->
+            <div id="vaultUnlockSection" class="hidden">
+                <form id="vaultUnlockForm" novalidate>
+                    <div class="vault-badge">
+                        🔒 Titkosított helyi széf aktív ezen az eszközön (AES-256-GCM)
+                    </div>
+                    <div class="field-group">
+                        <label for="inputVaultUnlockPass" class="field-label">Széf jelmondat</label>
+                        <input id="inputVaultUnlockPass" type="password" autocomplete="off" spellcheck="false"
+                            placeholder="Add meg a helyi széf jelmondatát..." class="text-input mono-input">
+                    </div>
+                    <p id="vaultUnlockError" class="error-text hidden" role="alert"></p>
+
+                    <div class="vault-secondary-links">
+                        <button id="btnSwitchToPatMode" type="button" class="link-btn">Új token megadása</button>
+                        <button id="btnDeleteVault" type="button" class="link-btn link-danger">Helyi széf törlése</button>
+                    </div>
+
+                    <div class="modal-actions">
+                        <button id="btnCancelVaultUnlock" type="button" class="btn-modal btn-modal-cancel">Mégse</button>
+                        <button id="btnSubmitVaultUnlock" type="submit" class="btn-modal btn-modal-primary">Feloldás</button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Közvetlen Fine-Grained PAT belépés -->
+            <div id="patLoginSection">
+                <form id="loginForm" novalidate>
+                    <div class="field-group">
+                        <label for="inputAdminToken" class="field-label">GitHub Fine-Grained Token (Contents: R/W)</label>
+                        <input id="inputAdminToken" type="password" autocomplete="off" spellcheck="false"
+                            autocapitalize="off" placeholder="github_pat_..." class="text-input mono-input">
+                    </div>
+
+                    <label class="checkbox-row">
+                        <input id="chkSaveVault" type="checkbox" class="checkbox-input">
+                        <span class="checkbox-label">Token titkosított mentése CSAK ezen az eszközön (AES-256-GCM, 5 hiba után önmegsemmisít)</span>
+                    </label>
+
+                    <div id="vaultCreateFields" class="vault-create-fields hidden">
+                        <div class="field-group">
+                            <label for="inputNewVaultPass" class="field-label">Helyi széf jelmondat (min. 10 karakter)</label>
+                            <input id="inputNewVaultPass" type="password" autocomplete="new-password" spellcheck="false"
+                                placeholder="Erős jelmondat..." class="text-input mono-input">
+                        </div>
+                        <div class="field-group">
+                            <label for="inputNewVaultPassConfirm" class="field-label">Jelmondat megerősítése</label>
+                            <input id="inputNewVaultPassConfirm" type="password" autocomplete="new-password" spellcheck="false"
+                                placeholder="Jelmondat újra..." class="text-input mono-input">
+                        </div>
+                    </div>
+
+                    <p id="loginErrorText" class="error-text hidden" role="alert"></p>
+
+                    <div id="backToVaultRow" class="vault-secondary-links hidden">
+                        <button id="btnSwitchToVaultMode" type="button" class="link-btn">← Vissza a mentett széf feloldásához</button>
+                    </div>
+
+                    <div class="modal-actions">
+                        <button id="btnCancelLogin" type="button" class="btn-modal btn-modal-cancel">Mégse</button>
+                        <button id="btnSubmitLogin" type="submit" class="btn-modal btn-modal-primary">Belépés</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         MODAL 2: NAP SZERKESZTÉSE (ADMIN)
+         ========================================================= -->
+    <div id="editDayModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="editDayHeading">
+        <div class="modal-sheet modal-scrollable">
+            <div class="sheet-handle" aria-hidden="true"></div>
+            <h3 id="editDayHeading" class="modal-title">
+                ✏️ Nap szerkesztése: <span id="editModalDate" class="mono-cyan"></span>
+            </h3>
+            <p class="modal-subtitle">Válaszd ki a státuszt és adj meg kifogást (opcionális).</p>
+
+            <div class="status-picker-grid">
+                <button id="optAbsent" type="button" class="picker-btn">🔥 Hiányzott</button>
+                <button id="optPresent" type="button" class="picker-btn">✅ Jelen volt</button>
+                <button id="optClear" type="button" class="picker-btn">🗑️ Törlés</button>
+            </div>
+
+            <div id="editNoteWrapper" class="note-wrapper">
+                <div class="note-label-row">
+                    <label for="inputDayNote" class="field-label">Kifogás / Megjegyzés</label>
+                    <span id="noteCharCount" class="char-count">0 / 200</span>
+                </div>
+                <input id="inputDayNote" type="text" maxlength="200" autocomplete="off"
+                    placeholder="Írj be egy kifogást vagy válassz alább..." class="text-input">
+
+                <div id="excuseChips" class="chips-wrap">
+                    <button type="button" data-excuse="Elaludt" class="chip-btn">Elaludt</button>
+                    <button type="button" data-excuse="Busz lekéste" class="chip-btn">Busz lekéste</button>
+                    <button type="button" data-excuse="Beteg (állítólag)" class="chip-btn">Beteg (állítólag)</button>
+                    <button type="button" data-excuse="Fogorvos" class="chip-btn">Fogorvos</button>
+                    <button type="button" data-excuse="Családi ok" class="chip-btn">Családi ok</button>
+                </div>
+            </div>
+
+            <div class="modal-actions">
+                <button id="btnCancelEdit" type="button" class="btn-modal btn-modal-cancel">Mégse</button>
+                <button id="btnSaveEdit" type="button" class="btn-modal btn-modal-primary">Mentés</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         MODAL 3: ÖSSZES ADAT TÖRLÉSE MEGERŐSÍTÉS
+         ========================================================= -->
+    <div id="confirmClearModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="clearModalHeading">
+        <div class="modal-sheet modal-danger">
+            <div class="sheet-handle" aria-hidden="true"></div>
+            <h3 id="clearModalHeading" class="modal-title title-danger">⚠️ Összes adat törlése</h3>
+            <p class="modal-subtitle">
+                Biztosan törölni szeretnéd az összes rögzített napot? A művelet üresre írja a <code>data.json</code> fájlt a GitHub repóban (Git előzményekből visszaállítható).
+            </p>
+            <div class="field-group">
+                <label for="inputConfirmClearWord" class="field-label">A megerősítéshez írd be: <strong>TÖRLÉS</strong></label>
+                <input id="inputConfirmClearWord" type="text" autocomplete="off" spellcheck="false"
+                    placeholder="TÖRLÉS" class="text-input mono-input">
+            </div>
+            <div class="modal-actions">
+                <button id="btnCancelClearAll" type="button" class="btn-modal btn-modal-cancel">Mégse</button>
+                <button id="btnConfirmClearAll" type="button" class="btn-modal btn-modal-danger" disabled>Igen, törlés</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- TOAST ÉRTESÍTÉS -->
+    <div id="toast" role="status" aria-live="polite" class="toast toast-hidden toast-cyan"></div>
+</body>
+</html>
