@@ -6,9 +6,5 @@
   "2026-12-02": {
     "status": "absent",
     "note": ""
-  },
-  "2026-12-03": {
-    "status": "present",
-    "note": ""
   }
 }
